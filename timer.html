@@ -1,0 +1,459 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>ADHD Reality Engine V7</title>
+    <style>
+        :root {
+            --bg: #121212;
+            --card: #1e1e1e;
+            --text: #e0e0e0;
+            --green: #00e676; 
+            --red: #ff5252;   
+            --blue: #2979ff;  
+            --yellow: #ffd600;
+        }
+
+        body {
+            font-family: 'Segoe UI', Roboto, sans-serif;
+            background-color: var(--bg);
+            color: var(--text);
+            margin: 0;
+            padding: 20px;
+            height: 100vh;
+            box-sizing: border-box;
+            display: flex;
+            flex-direction: column;
+        }
+
+        /* --- HEADER & CLOCK --- */
+        header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 20px;
+        }
+
+        .stats-container {
+            display: flex;
+            gap: 30px;
+            text-align: right;
+        }
+
+        .stat-box .value { font-size: 32px; font-weight: bold; font-family: monospace; }
+        .stat-box .label { font-size: 10px; color: #888; text-transform: uppercase; letter-spacing: 1px; }
+
+        /* Real Free Time (The Hero Metric) */
+        #real-time-val { color: var(--green); text-shadow: 0 0 10px rgba(0,230,118,0.2); }
+        /* Raw Time Left (The Countdown) */
+        #raw-time-val { color: #555; }
+
+
+        /* --- 24-HOUR VISUAL BAR --- */
+        #timeline-wrapper {
+            position: relative;
+            margin-bottom: 20px;
+        }
+        #day-bar {
+            width: 100%;
+            height: 60px;
+            background-color: #333;
+            border-radius: 8px;
+            position: relative;
+            overflow: hidden; /* Ensures blocks don't spill out */
+            border: 1px solid #444;
+        }
+        
+        /* The "Now" Line */
+        #now-line {
+            position: absolute; top: 0; bottom: 0; width: 2px;
+            background-color: var(--green);
+            z-index: 100;
+            box-shadow: 0 0 8px var(--green);
+            transition: left 1s linear; /* Smooth movement */
+        }
+
+        /* Past Overlay (Dims the time already gone) */
+        #past-overlay {
+            position: absolute; top:0; left:0; height:100%;
+            background-color: rgba(0,0,0,0.5);
+            pointer-events: none;
+            z-index: 5;
+        }
+
+        /* BLOCKS */
+        .block {
+            position: absolute; top: 0; bottom: 0;
+            display: flex; align-items: center; justify-content: center;
+            font-size: 10px; font-weight: bold; color: rgba(255,255,255,0.7);
+            overflow: hidden; white-space: nowrap;
+            border-right: 1px solid rgba(0,0,0,0.2);
+            cursor: pointer;
+        }
+        
+        /* Fixed: Gray Stripes (Unmovable) */
+        .b-fixed { 
+            background: repeating-linear-gradient(
+                45deg,
+                #3a3a3a,
+                #3a3a3a 10px,
+                #444 10px,
+                #444 20px
+            );
+            color: #aaa;
+            z-index: 2; /* Sit below tasks */
+        }
+        .b-waste { background-color: var(--red); z-index: 20; }
+
+
+        /* --- WORKSPACE LAYOUT --- */
+        #workspace {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 20px;
+            flex: 1;
+            min-height: 0;
+        }
+
+        .panel {
+            background-color: var(--card);
+            border-radius: 12px;
+            padding: 20px;
+            border: 1px solid #333;
+            display: flex;
+            flex-direction: column;
+        }
+
+        h3 { margin-top: 0; color: #888; font-size: 12px; text-transform: uppercase; display: flex; justify-content: space-between; }
+
+        /* Task Dump Area */
+        textarea {
+            flex: 1;
+            background-color: #252525;
+            border: none;
+            color: var(--text);
+            padding: 15px;
+            border-radius: 8px;
+            resize: none;
+            font-family: inherit;
+        }
+
+        /* Calendar Grid */
+        #calendar-grid {
+            display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px;
+            margin-bottom: 20px;
+        }
+        .day-box {
+            aspect-ratio: 1; background-color: #2a2a2a; border-radius: 4px;
+            cursor: pointer; display: flex; align-items: center; justify-content: center;
+            font-size: 10px; color: #666;
+        }
+        .h-1 { background: var(--red); color: black; }
+        .h-2 { background: var(--yellow); color: black; }
+        .h-3 { background: var(--green); color: black; }
+
+
+        /* --- BUTTONS --- */
+        .btn-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr 1fr;
+            gap: 10px;
+            margin-top: auto;
+        }
+        button {
+            padding: 15px; border: none; border-radius: 6px;
+            font-weight: bold; cursor: pointer; color: white;
+            transition: transform 0.1s;
+        }
+        button:active { transform: scale(0.98); }
+
+        .btn-fixed { background-color: #555; }
+        .btn-waste { background-color: var(--red); color: black; }
+        .btn-focus { background-color: var(--green); color: black; }
+
+
+        /* --- MODALS --- */
+        .modal-overlay {
+            position: fixed; top:0; left:0; width:100%; height:100%;
+            background: rgba(0,0,0,0.85);
+            display: none;
+            align-items: center; justify-content: center;
+            z-index: 999;
+        }
+        .modal {
+            background: var(--card); padding: 30px; border-radius: 12px;
+            width: 320px; border: 1px solid #555; text-align: center;
+        }
+        /* Input Styles */
+        .input-row { display: flex; justify-content: center; align-items: center; gap: 5px; margin: 10px 0; }
+        
+        .modal input, .modal select {
+            padding: 10px; background: #333; border: 1px solid #555;
+            color: white; border-radius: 5px; text-align: center;
+        }
+        .modal-btn { width: 100%; margin-top: 15px; padding: 12px; }
+        .close-link { background:none; color:#666; margin-top:10px; border:none; cursor:pointer; display:block; width:100%;}
+
+    </style>
+</head>
+<body>
+
+    <header>
+        <div style="font-style:italic; color:#666; font-size:12px;">"Structure creates freedom."</div>
+        
+        <div class="stats-container">
+            <div class="stat-box">
+                <div class="label">Day Ends In</div>
+                <div class="value" id="raw-time-val">--:--</div>
+            </div>
+            <div class="stat-box">
+                <div class="label">Real Free Time</div>
+                <div class="value" id="real-time-val">--:--</div>
+            </div>
+        </div>
+    </header>
+
+    <div id="timeline-wrapper">
+        <div id="day-bar">
+            <div id="past-overlay"></div>
+            <div id="now-line"></div>
+            </div>
+        <div style="display:flex; justify-content:space-between; color:#555; font-size:10px; margin-top:5px;">
+            <span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>23:59</span>
+        </div>
+    </div>
+
+    <div id="workspace">
+        <div class="panel">
+            <h3>Task Dump</h3>
+            <textarea id="task-dump" placeholder="Brain dump here..."></textarea>
+        </div>
+
+        <div class="panel">
+            <h3>
+                <span>Streak</span>
+                <span style="font-size:10px; cursor:pointer;" onclick="clearFixed()">[Reset Schedule]</span>
+            </h3>
+            
+            <div id="calendar-grid"></div>
+
+            <div class="btn-grid">
+                <button class="btn-fixed" onclick="openModal('fixed-modal')">🔒 Fixed</button>
+                <button class="btn-waste" onclick="openModal('waste-modal')">⚠️ Waste</button>
+                <button class="btn-focus" onclick="openFocusModal()">🔥 Focus</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="fixed-modal" class="modal-overlay">
+        <div class="modal">
+            <h3>Non-Negotiable Task</h3>
+            <p style="font-size:12px; color:#888;">Start Time</p>
+            <input type="time" id="fixed-start" style="width: 120px;">
+            
+            <p style="font-size:12px; color:#888; margin-top:15px;">Duration</p>
+            <div class="input-row">
+                <input type="number" id="fixed-h" placeholder="0" style="width:50px"> <span>Hr</span>
+                <input type="number" id="fixed-m" placeholder="0" style="width:50px"> <span>Min</span>
+            </div>
+
+            <input type="text" id="fixed-name" placeholder="Name (e.g. Work)" style="width:90%; margin-top:10px;">
+
+            <button class="btn-fixed modal-btn" onclick="saveFixedBlock()">Save Block</button>
+            <button class="close-link" onclick="closeModals()">Cancel</button>
+        </div>
+    </div>
+
+    <div id="waste-modal" class="modal-overlay">
+        <div class="modal">
+            <h3>Log Wasted Time</h3>
+            <div class="input-row">
+                <input type="number" id="waste-h" placeholder="0" style="width:50px"> <span>Hr</span>
+                <input type="number" id="waste-m" placeholder="0" style="width:50px"> <span>Min</span>
+            </div>
+            <button class="btn-waste modal-btn" onclick="addWaste()">Confirm</button>
+            <button class="close-link" onclick="closeModals()">Cancel</button>
+        </div>
+    </div>
+
+    <div id="focus-modal" class="modal-overlay" style="background:black;">
+        <div class="modal" style="background:black; border:none;">
+            <div id="focus-display" style="font-size:80px; font-weight:bold; color:white; font-family:monospace;">25:00</div>
+            <button class="btn-focus modal-btn" onclick="stopFocus()">STOP</button>
+        </div>
+    </div>
+
+    <script>
+        // --- 1. STATE & STORAGE ---
+        let fixedBlocks = JSON.parse(localStorage.getItem('adhd_fixed_blocks')) || [];
+        let wasteBlocks = []; // Resets daily
+
+        // --- 2. THE ENGINE ---
+        function updateEngine() {
+            const now = new Date();
+            const currentMins = (now.getHours() * 60) + now.getMinutes();
+
+            // A. Update Visuals (The 24h Bar)
+            // 1440 mins = 100% width. This is absolute.
+            const percent = (currentMins / 1440) * 100;
+            document.getElementById('now-line').style.left = percent + "%";
+            document.getElementById('past-overlay').style.width = percent + "%";
+
+            // B. Time Remaining (Countdown to Midnight)
+            const minsLeft = 1440 - currentMins;
+            document.getElementById('raw-time-val').innerText = formatTime(minsLeft);
+
+            // C. Real Capacity Calculation
+            let futureObligations = 0;
+            fixedBlocks.forEach(block => {
+                const blockEnd = block.start + block.dur;
+                // Calculate overlap between Block and [Now -> Midnight]
+                const startOverlap = Math.max(block.start, currentMins);
+                const endOverlap = Math.min(blockEnd, 1440);
+                
+                if (endOverlap > startOverlap) {
+                    futureObligations += (endOverlap - startOverlap);
+                }
+            });
+
+            const realFreeMins = Math.max(0, minsLeft - futureObligations);
+            document.getElementById('real-time-val').innerText = formatTime(realFreeMins);
+            
+            // Color Logic
+            const realEl = document.getElementById('real-time-val');
+            if(realFreeMins < 60) realEl.style.color = "var(--red)";
+            else if(realFreeMins < 180) realEl.style.color = "var(--yellow)";
+            else realEl.style.color = "var(--green)";
+        }
+
+        function formatTime(totalMins) {
+            const h = Math.floor(totalMins / 60);
+            const m = totalMins % 60;
+            return `${h}h ${m < 10 ? '0'+m : m}m`;
+        }
+        setInterval(updateEngine, 1000);
+
+        // --- 3. FIXED BLOCK LOGIC ---
+        function saveFixedBlock() {
+            const name = document.getElementById('fixed-name').value;
+            const startStr = document.getElementById('fixed-start').value;
+            
+            const h = parseInt(document.getElementById('fixed-h').value) || 0;
+            const m = parseInt(document.getElementById('fixed-m').value) || 0;
+            const duration = (h * 60) + m;
+
+            if (name && startStr && duration > 0) {
+                const [startH, startM] = startStr.split(':').map(Number);
+                const startMins = (startH * 60) + startM;
+
+                fixedBlocks.push({ name, start: startMins, dur: duration });
+                localStorage.setItem('adhd_fixed_blocks', JSON.stringify(fixedBlocks));
+                
+                renderBlocks();
+                updateEngine();
+                closeModals();
+            } else {
+                alert("Please fill in start time and duration.");
+            }
+        }
+
+        // --- 4. WASTE LOGIC ---
+        function addWaste() {
+            const h = parseInt(document.getElementById('waste-h').value) || 0;
+            const m = parseInt(document.getElementById('waste-m').value) || 0;
+            const total = (h * 60) + m;
+            
+            if(total > 0) {
+                const now = new Date();
+                const currentMins = (now.getHours() * 60) + now.getMinutes();
+                // Paint backwards from now
+                wasteBlocks.push({ start: currentMins - total, dur: total });
+                renderBlocks();
+            }
+            closeModals();
+            // Reset fields
+            document.getElementById('waste-h').value = "";
+            document.getElementById('waste-m').value = "";
+        }
+
+        // --- 5. RENDERER ---
+        function renderBlocks() {
+            // Clear blocks (keep the lines/overlays)
+            const bar = document.getElementById('day-bar');
+            // Remove old blocks only
+            const oldBlocks = bar.querySelectorAll('.block');
+            oldBlocks.forEach(b => b.remove());
+
+            // Helper
+            const createDiv = (start, dur, text, cls) => {
+                const div = document.createElement('div');
+                div.className = `block ${cls}`;
+                div.style.left = (start / 1440 * 100) + "%";
+                div.style.width = (dur / 1440 * 100) + "%";
+                div.innerText = text;
+                div.title = `${text} (${dur}m)`;
+                bar.appendChild(div);
+            };
+
+            // Render
+            fixedBlocks.forEach(b => createDiv(b.start, b.dur, b.name, 'b-fixed'));
+            wasteBlocks.forEach(b => createDiv(b.start, b.dur, 'WASTED', 'b-waste'));
+        }
+
+        // --- 6. UTILITIES ---
+        function openModal(id) { document.getElementById(id).style.display = 'flex'; }
+        function closeModals() { 
+            document.querySelectorAll('.modal-overlay').forEach(el => el.style.display = 'none');
+            clearInterval(focusInt);
+        }
+        function clearFixed() {
+            if(confirm("Reset all fixed blocks?")) {
+                fixedBlocks = [];
+                localStorage.removeItem('adhd_fixed_blocks');
+                renderBlocks();
+                updateEngine();
+            }
+        }
+
+        // --- 7. FOCUS TIMER ---
+        let focusInt;
+        function openFocusModal() {
+            document.getElementById('focus-modal').style.display = 'flex';
+            let sec = 25 * 60;
+            const disp = document.getElementById('focus-display');
+            clearInterval(focusInt);
+            focusInt = setInterval(() => {
+                sec--;
+                const m = Math.floor(sec/60);
+                const s = sec%60;
+                disp.innerText = `${m}:${s<10?'0'+s:s}`;
+                if(sec<=0) stopFocus();
+            }, 1000);
+        }
+        function stopFocus() { closeModals(); }
+
+        // --- 8. CALENDAR ---
+        const grid = document.getElementById('calendar-grid');
+        let calData = JSON.parse(localStorage.getItem('adhd_cal_data')) || {};
+        for(let i=6; i>=0; i--) { // Last 7 days
+            const d = new Date(); d.setDate(d.getDate()-i);
+            const key = d.toISOString().split('T')[0];
+            const box = document.createElement('div');
+            box.className = `day-box h-${calData[key]||0}`;
+            box.innerText = d.getDate();
+            box.onclick = () => {
+                let v = (calData[key]||0) + 1; if(v>3) v=0;
+                calData[key] = v;
+                localStorage.setItem('adhd_cal_data', JSON.stringify(calData));
+                box.className = `day-box h-${v}`;
+            };
+            grid.appendChild(box);
+        }
+
+        // Init
+        renderBlocks();
+        updateEngine();
+
+    </script>
+</body>
+</html>
